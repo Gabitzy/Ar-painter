@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AR Painter Stable</title>
+  
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <style>
+    body { margin: 0; background: #000; overflow: hidden; font-family: sans-serif; }
+    #output_canvas { position: absolute; inset: 0; width: 100vw; height: 100vh; object-fit: cover; }
+    #video_hidden { display: none; }
+    
+    #ui-layer {
+      position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+      z-index: 100; display: flex; gap: 20px;
+    }
+    
+    .btn {
+      background: rgba(0, 255, 157, 0.2); border: 2px solid #00ff9d;
+      color: #00ff9d; padding: 15px 25px; border-radius: 30px;
+      font-weight: bold; text-transform: uppercase; cursor: pointer;
+      backdrop-filter: blur(5px);
+    }
+
+    #status {
+      position: absolute; top: 20px; width: 100%; text-align: center;
+      color: #00ff9d; font-size: 14px; letter-spacing: 2px; z-index: 100;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="status">SISTEM ACTIV: Caută mâna în fața camerei</div>
+  
+  <div id="ui-layer">
+    <div class="btn" onclick="clearCanvas()">Șterge Tot</div>
+  </div>
+
+  <video id="video_hidden" playsinline></video>
+  <canvas id="output_canvas"></canvas>
+
+  <script>
+    const canvasElement = document.getElementById('output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const videoElement = document.getElementById('video_hidden');
+    
+    let trail = []; // Aici salvăm punctele desenate
+    const MAX_TRAIL = 150; // Cât de lungă să fie dâra de lumină
+
+    function onResults(results) {
+      // Setăm dimensiunea canvas-ului să bată cu ecranul
+      canvasElement.width = window.innerWidth;
+      canvasElement.height = window.innerHeight;
+
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+      // 1. Desenăm fundalul (camera)
+      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+      // 2. Procesăm mâna
+      if (results.multiHandLandmarks && results.multiHandLandmarks[0]) {
+        const landmarks = results.multiHandLandmarks[0];
+        
+        // Punctul 8 este vârful arătătorului
+        const indexTip = {
+          x: landmarks[8].x * canvasElement.width,
+          y: landmarks[8].y * canvasElement.height
+        };
+
+        // Adăugăm punctul în listă
+        trail.push(indexTip);
+        if (trail.length > MAX_TRAIL) trail.shift();
+        
+        document.getElementById('status').innerText = "DESENEZ...";
+      } else {
+        document.getElementById('status').innerText = "MIȘCĂ DEGETUL ARĂTĂTOR";
+      }
+
+      // 3. Desenăm urma de Neon
+      if (trail.length > 1) {
+        canvasCtx.beginPath();
+        canvasCtx.lineWidth = 12;
+        canvasCtx.lineCap = 'round';
+        canvasCtx.lineJoin = 'round';
+        canvasCtx.strokeStyle = '#00ff9d';
+        canvasCtx.shadowBlur = 20;
+        canvasCtx.shadowColor = '#00ff9d';
+
+        canvasCtx.moveTo(trail[0].x, trail[0].y);
+        for (let i = 1; i < trail.length; i++) {
+          canvasCtx.lineTo(trail[i].x, trail[i].y);
+        }
+        canvasCtx.stroke();
+      }
+
+      canvasCtx.restore();
+    }
+
+    const hands = new Hands({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+    hands.onResults(onResults);
+
+    // Configurăm camera de spate (environment)
+    const camera = new Camera(videoElement, {
+      onFrame: async () => {
+        await hands.send({image: videoElement});
+      },
+      width: 1280, height: 720
+    });
+    
+    // Pornire automată
+    camera.start();
+
+    function clearCanvas() {
+      trail = [];
+    }
+  </script>
+</body>
+</html>
